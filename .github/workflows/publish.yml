@@ -1,0 +1,41 @@
+# Publishes @whiteroom-ai/cli to npm with provenance. Run by hand from main.
+#
+# No npm token is stored: npm trusts this workflow (npmjs.com, the package's
+# Settings, Trusted publishing: whiteroom-tech/cli, publish.yml, environment npm).
+name: Publish
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: github.ref == 'refs/heads/main'
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing and provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No cache: this job publishes, so it installs from the registry and the lockfile only.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - run: npm ci --no-fund
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+      # npm refuses a version that is already published.
+      - run: npm publish --provenance --access public

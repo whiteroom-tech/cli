@@ -144,6 +144,8 @@ whiteroom fleets                          # the fleets your key owns
 whiteroom login <fleet_token>
 ```
 
+`task` works once the agent has made a call through WhiteRoom. Those calls are recorded on their own, so you only need it for work done outside them.
+
 Add `--fleet <id>` to choose a fleet. Run `whiteroom help` for every option.
 
 ## Development
