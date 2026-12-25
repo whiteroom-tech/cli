@@ -1,0 +1,38 @@
+{
+  "name": "@whiteroom-ai/cli",
+  "version": "3.0.0",
+  "description": "The WhiteRoom command line: test AI agents in the Sandbox and check on your fleet.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/whiteroom-tech/cli.git"
+  },
+  "type": "module",
+  "bin": {
+    "whiteroom": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "starters",
+    "contract/catalog.json"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts",
+    "dev": "tsx src/index.ts",
+    "prepublishOnly": "npm run build"
+  },
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "@types/node": "^26.6.2",
+    "typescript": "^7.0.2",
+    "tsx": "^4.19.0"
+  },
+  "homepage": "https://whiteroom.tech",
+  "bugs": {
+    "url": "https://github.com/whiteroom-tech/cli/issues"
+  }
+}
