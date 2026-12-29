@@ -22,7 +22,10 @@ export const RUN_PROVIDERS = ["anthropic", "openai", "azure-openai", "foundry", 
 export type RunProvider = typeof RUN_PROVIDERS[number];
 
 /** Base-URL settings agents read: one pointing at WhiteRoom other than the one this sets could send calls to production. */
-const BASE_URL_VARS = ["ANTHROPIC_BASE_URL", "OPENAI_BASE_URL", "OPENAI_API_BASE", "AZURE_OPENAI_ENDPOINT"];
+const BASE_URL_VARS = [
+  "ANTHROPIC_BASE_URL", "OPENAI_BASE_URL", "OPENAI_API_BASE", "AZURE_OPENAI_ENDPOINT", "ANTHROPIC_FOUNDRY_BASE_URL",
+  "ANTHROPIC_BEDROCK_MANTLE_BASE_URL", "ANTHROPIC_BEDROCK_BASE_URL", "AWS_ENDPOINT_URL_BEDROCK_RUNTIME", "AWS_ENDPOINT_URL",
+];
 
 /** Without a shell, Windows can't start .cmd commands such as npx: WSL runs them as on macOS and Linux. */
 const WINDOWS = process.platform === "win32" ? " On Windows, run this in WSL." : "";
@@ -48,10 +51,16 @@ export function sandboxSetting(provider: RunProvider, url: string): { name: stri
   return { name: "ANTHROPIC_BASE_URL", value: base };
 }
 
-/** Every setting the agent gets: OpenAI's also under the older OPENAI_API_BASE, which some SDKs still read, so none of them bypasses the Sandbox. */
+/** Other settings the provider's SDKs read their base URL from: OpenAI's older name, and the ones Anthropic's Foundry and Bedrock (Mantle) clients read. */
+const ALSO_SET: Partial<Record<RunProvider, string>> = {
+  openai: "OPENAI_API_BASE", foundry: "ANTHROPIC_FOUNDRY_BASE_URL", "bedrock-mantle": "ANTHROPIC_BEDROCK_MANTLE_BASE_URL",
+};
+
+/** Every setting the agent gets, so none of its provider's SDKs bypasses the Sandbox. */
 export function sandboxSettings(provider: RunProvider, url: string): Record<string, string> {
   const s = sandboxSetting(provider, url);
-  return provider === "openai" ? { [s.name]: s.value, OPENAI_API_BASE: s.value } : { [s.name]: s.value };
+  const also = ALSO_SET[provider];
+  return { [s.name]: s.value, ...(also && { [also]: s.value }) };
 }
 
 /** Other base-URL settings in the environment that point at WhiteRoom (whiteroom.tech; a local proxy on localhost is the user's own). */
@@ -143,7 +152,9 @@ export async function run(a: RunArgs, env: NodeJS.ProcessEnv = process.env, aske
   if (clash.length) return fail(runCopy.pointsAtWhiteRoom(clash));
 
   // The agent gets the user's environment (without WHITEROOM_*), with its base URL set to the Sandbox.
-  const childEnv = { ...helperEnv(env), ...settings };
+  const childEnv: NodeJS.ProcessEnv = { ...helperEnv(env), ...settings };
+  // The Foundry client takes a base URL or a resource name, never both, and the name goes straight to Azure.
+  if (a.provider === "foundry") delete childEnv.ANTHROPIC_FOUNDRY_RESOURCE;
   say(runCopy.running(setting.name));
   const [cmd, ...args] = a.command;
   return new Promise<number>((resolve) => {
