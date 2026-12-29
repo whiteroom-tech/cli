@@ -10,11 +10,15 @@ const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
 const receive = async () => JSON.parse((await lines.next()).value ?? "null");
 const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\n");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const CLOSED = "The WhiteRoom CLI closed before the practice task finished.";
+const EMPTY = "Stopped: the model sent an empty reply.";
 let calls = 0;
 async function callTool(name, input) {
   const id = `call-${++calls}`;
   send({ type: "tool_call", id, name, input });
-  return (await receive()).result;
+  const reply = await receive();
+  if (!reply) throw new Error(CLOSED);
+  return reply.result;
 }
 
 // The CLI sets only the variable of the provider the practice test uses.
@@ -88,6 +92,7 @@ async function runAgent({ task, tools, base_url, headers, model: chosen }) {
     if (anthropic) {
       const r = await model(base_url, headers, { model: MODEL, max_tokens: 1024, tools, messages });
       if (typeof r === "string") return r;
+      if (!r?.content?.length) return EMPTY;
       messages.push({ role: "assistant", content: r.content });
       const uses = r.content.filter((b) => b.type === "tool_use");
       if (!uses.length) return r.content.filter((b) => b.type === "text").map((b) => b.text).join("\n");
@@ -97,7 +102,8 @@ async function runAgent({ task, tools, base_url, headers, model: chosen }) {
     } else {
       const r = await model(base_url, headers, { model: MODEL, tools: fns, messages });
       if (typeof r === "string") return r;
-      const m = r.choices[0].message;
+      const m = r?.choices?.[0]?.message;
+      if (!m) return EMPTY;
       messages.push(m);
       if (!m.tool_calls?.length) return m.content ?? "";
       for (const c of m.tool_calls) {

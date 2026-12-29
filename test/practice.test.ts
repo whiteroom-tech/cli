@@ -417,6 +417,20 @@ describe("practice run: claim errors (exit 2, nothing else sent)", () => {
     assert.deepEqual(s.seen.map((x) => x.path), ["/api/readiness/claim"]);
   });
 
+  for (const [reason, status, args, said] of [
+    ["adapter_mismatch", 400, ["--adapter", "node starters/wr-adapter.mjs"], /^This run code is for WhiteRoom's sample agent\. Run the command again without --adapter\.\nYour run code still works\.\n$/],
+    ["adapter_mismatch", 400, [], /^This run code is for your own agent\. Add --adapter .*\nYour run code still works\.\n$/],
+    ["sandbox_changed", 409, [], /^Your Sandbox key changed since this run code was made\..*click Get a new run code, then run the command again\.\n$/],
+  ] as const) {
+    it(`claim refused (${status} ${reason}${args.length ? ", with --adapter" : ""}): says what to do, exit 2`, async () => {
+      const s = await stub({ route: (p) => (p === "/api/readiness/claim" ? [status, { error: "Engine words that may change.", reason }] : undefined) });
+      const r = await run(s, [...args]);
+      assert.equal(r.code, 2);
+      assert.match(r.stderr, said);
+      assert.deepEqual(s.seen.map((x) => x.path), ["/api/readiness/claim"]);
+    });
+  }
+
   it("a malformed run code uses no try: nothing is sent", async () => {
     const s = await stub();
     const r = await run(s, [], { stdin: "wrrt_short\n" });
@@ -730,6 +744,33 @@ describe("practice run: child process rules", () => {
     assert.equal(r.code, 3);
     assert.match(r.stderr, /Your adapter sent a line longer than 1 MiB, so it was stopped\./);
     assert.deepEqual(s.finals.map((f) => f.ended), ["adapter_exited"]);
+  });
+
+  it("a header a provider key goes in never reaches the adapter from WhiteRoom, whatever its case", async () => {
+    const s = await stub({
+      route: (path) => {
+        if (path !== "/api/readiness/tasks/next") return undefined;
+        const f = fixture("tasks.next.task.A");
+        const t = (f.response as any).task;
+        Object.assign(t, { baseUrl: s.url, deadline: new Date(Date.now() + 60_000).toISOString() });
+        Object.assign(t.headers, { Authorization: "Bearer other", "X-Api-Key": "other", "API-KEY": "other" });
+        return [200, f.response];
+      },
+    });
+    const show = script("headers.mjs", `process.stdin.once("data", (d) => { console.error("got " + Object.keys(JSON.parse(d).headers).join(",").toLowerCase()); process.exit(4); });`);
+    const r = await run(s, ["--adapter", `node ${show}`]);
+    const got = r.stderr.match(/got (.*)/)![1].split(",");
+    assert.ok(got.includes("x-wr-readiness-attempt"));
+    assert.deepEqual(got.filter((h) => /^(authorization|x-api-key|api-key)$/.test(h)), []);
+  });
+
+  it("a log line over 1 MiB is left out, and the lines after it still show", async () => {
+    const s = await stub();
+    const big = script("biglog.mjs", `process.stderr.write("x".repeat(1024 * 1024 + 10)); setTimeout(() => { process.stderr.write("tail\\nafter-the-long-line\\n"); process.exitCode = 4; }, 200);`);
+    const r = await run(s, ["--adapter", `node ${big}`]);
+    assert.equal(r.code, 3);
+    assert.match(r.stderr, /a line longer than 1 MiB was left out/);
+    assert.match(r.stderr, /after-the-long-line/);
   });
 
   it("strips terminal control and bidi characters from what the adapter prints", async () => {
