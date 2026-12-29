@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.1.0
 
 - The fleet commands stop on an unknown option, an option without its value, or a `--minutes` or `--tokens` that isn't a number. Before, `report --fleet` with no value reported on the default fleet.
 - The fleet commands need an `https://` server address, except on localhost.
