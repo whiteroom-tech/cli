@@ -1,9 +1,11 @@
 // The fleet commands: what each one sends, and how failures read.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, it } from "node:test";
+import { serverUrlProblem } from "../src/client.js";
 import { cli, testEnv } from "./stub.js";
 
 let close = () => {};
@@ -63,5 +65,54 @@ describe("fleet commands", () => {
     assert.equal(r.code, 1);
     assert.match(r.stderr, /Unknown command: pair/);
     assert.equal(s.got.length, 0);
+  });
+
+  for (const [args, message] of [
+    [["report", "--fleet"], /--fleet/],
+    [["report", "--fleet", "--role", "x"], /--fleet/],
+    [["report", "--flet", "f1"], /--flet/],
+    [["task", "a1", "filing", "--minutes", "abc"], /--minutes needs a number, 0 or more\./],
+    [["task", "a1", "filing", "--tokens", ""], /--tokens needs a number, 0 or more\./],
+  ] as const) {
+    it(`${args.join(" ")}: exits 1, says why and sends nothing`, async () => {
+      const s = await server(200, "{}");
+      // The address and key come first, so the arguments end as typed.
+      const r = await cli(["--url", s.url, "--key", "placeholder-key", ...args], { env: testEnv() });
+      assert.equal(r.code, 1);
+      assert.match(r.stderr, message);
+      assert.equal(s.got.length, 0);
+    });
+  }
+
+  it("--help and -h show the help and send nothing; --version and -v show the version", async () => {
+    const s = await server(200, "{}");
+    for (const args of [["health", "--help"], ["-h"], ["gateway-key", "-h"]]) {
+      const r = await cli(args, { env: testEnv({ WHITEROOM_URL: s.url }) });
+      assert.equal(r.code, 0, r.stderr);
+      assert.match(r.stdout, /Usage:/);
+    }
+    const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+    for (const flag of ["--version", "-v"]) assert.equal((await cli([flag], { env: testEnv() })).stdout, `${version}\n`);
+    assert.equal(s.got.length, 0);
+  });
+
+  it("the key goes only to https, or http on this computer", async () => {
+    for (const ok of ["https://proxy.whiteroom.tech", "https://whiteroom.example.com/base", "http://localhost:3000", "http://127.0.0.1:1", "http://[::1]:1"]) assert.equal(serverUrlProblem(ok), null, ok);
+    for (const bad of ["http://proxy.whiteroom.tech", "https://user:pw@proxy.whiteroom.tech", "proxy.whiteroom.tech", "ftp://localhost", ""]) assert.ok(serverUrlProblem(bad), bad);
+    const r = await run("http://proxy.whiteroom.invalid", "fleets");
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /must start with https:\/\//);
+  });
+
+  it("a reply's terminal control characters never reach the terminal, and the JSON keeps its value", async () => {
+    const bad = "a\u001b]0;x\u0007\u009b2J\u202eb";
+    let s = await server(400, JSON.stringify({ error: bad }));
+    const failed = await run(s.url, "fleets");
+    assert.match(failed.stderr, /^Error 400: a\]0;x2Jb$/m);
+    close();
+    s = await server(200, JSON.stringify({ name: bad }));
+    const r = await run(s.url, "fleets");
+    assert.doesNotMatch(r.stdout, /[\u001b\u0007\u009b\u202e]/);
+    assert.deepEqual(JSON.parse(r.stdout), { name: bad });
   });
 });

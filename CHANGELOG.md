@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- The fleet commands stop on an unknown option, an option without its value, or a `--minutes` or `--tokens` that isn't a number. Before, `report --fleet` with no value reported on the default fleet.
+- The fleet commands need an `https://` server address, except on localhost.
+- `--version` and `-v` show the version. `-h` and `--help` work on every command.
+- Control characters in a server's reply never reach your terminal.
+- The starter adapters wait 1 to 60 seconds before trying again, and tell the model when its tool arguments aren't valid JSON instead of stopping.
+- `sandbox run` accepts a Sandbox URL that ends in `/openai/v1`.
+- The adapter name sent to WhiteRoom no longer includes a file given as an option's value.
+
 ## 3.0.0
 
 - Removed the fleet commands you never need to run yourself. `whiteroom help` lists the ones that remain.

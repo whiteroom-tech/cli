@@ -19,7 +19,7 @@ export function kidOf(raw: Buffer): string {
 
 export function gatewayKey(argv: string[], out: (line: string) => void = console.log, err: (line: string) => void = console.error): number {
   const [sub, ...rest] = argv;
-  if (sub === "help" || sub === "--help") { out(GATEWAY_KEY_USAGE); return 0; }
+  if (sub === "help" || sub === "--help" || sub === "-h") { out(GATEWAY_KEY_USAGE); return 0; }
   if (sub !== "new") {
     err(sub === undefined ? GATEWAY_KEY_USAGE : `Unknown gateway-key command: ${sub}\n\n${GATEWAY_KEY_USAGE}`);
     return 1;

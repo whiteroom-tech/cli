@@ -61,6 +61,14 @@ def call_tool(name, args):
 SAID = set()
 
 
+def retry_after(err):
+    """Seconds to wait before trying again: 1 to 60, and 1 when the header is missing or isn't a number."""
+    try:
+        return min(max(int(float(err.headers.get("retry-after") or 1)), 1), 60)
+    except (ValueError, OverflowError):
+        return 1
+
+
 def model(base_url, headers, body):
     """One model call through WhiteRoom; a final answer (text) if WhiteRoom stopped it.
     Waits and tries again when WhiteRoom or the provider asks it to, saying each reason once per practice task."""
@@ -92,9 +100,9 @@ def model(base_url, headers, body):
                     at = "00:00"
                 raise RuntimeError(words or f"Your Sandbox hit today's call limit. It takes calls again at {at} UTC.") from None
             if err.code == 503 and reason in BUSY:
-                wait = ("WhiteRoom is busy right now. Waiting, then trying again.", float(err.headers.get("retry-after") or 1))
+                wait = ("WhiteRoom is busy right now. Waiting, then trying again.", retry_after(err))
             elif err.code == 503 and wr:
-                wait = ("WhiteRoom is switching servers. Waiting, then trying again.", float(err.headers.get("retry-after") or 1))
+                wait = ("WhiteRoom is switching servers. Waiting, then trying again.", retry_after(err))
             elif err.code == 429 and wr:
                 wait = ("WhiteRoom is saving a summary of your agent's memory. Waiting until it's saved.", 2)
             elif err.code == 403 and wr and wr.get("retryable"):
@@ -142,7 +150,12 @@ def run_agent(task, tools, base_url, headers, chosen_model=None):
             if not m.get("tool_calls"):
                 return m.get("content") or ""
             for c in m["tool_calls"]:
-                result = call_tool(c["function"]["name"], json.loads(c["function"]["arguments"] or "{}"))
+                try:
+                    args = json.loads(c["function"]["arguments"] or "{}")
+                except ValueError:  # The model is told, so it can try again.
+                    result = {"error": "The tool arguments weren't valid JSON."}
+                else:
+                    result = call_tool(c["function"]["name"], args)
                 messages.append({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(result)})
     return "Stopped: too many turns."
 

@@ -7,7 +7,7 @@ import { CATALOG } from "./catalog.js";
 import { copy } from "./text.js";
 
 export const PRODUCTION = "https://proxy.whiteroom.tech";
-const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+export const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 export const RUN_CODE = /^wrrt_[A-Za-z0-9_-]{43}$/;
 
 /**
@@ -91,6 +91,9 @@ export function adapterProblem(cmd: string, cwd = process.cwd(), path = process.
   return missing ? `${missing} doesn't exist` : null;
 }
 
+/** Common Node and Python flags that take no value, so the script can come right after one. */
+const NO_VALUE = new Set(["--", "-u", "-B", "-E", "-I", "-O", "-s", "-S", "--no-warnings", "--enable-source-maps", "--inspect", "--watch"]);
+
 /**
  * The adapter as reported to WhiteRoom: only the
  * program's name and its script file's name, e.g. "python3 wr_adapter.py".
@@ -99,7 +102,8 @@ export function adapterProblem(cmd: string, cwd = process.cwd(), path = process.
 export function adapterLabel(cmd: string): string {
   const w = words(cmd).filter((x) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(x));
   const safe = (p: string) => basename(p).replace(/[^\w.+-]/g, "").slice(0, 64);
-  const script = w.slice(1).find((a) => !a.startsWith("-") && SCRIPT.test(a));
+  // A word after a flag may be the flag's value, so it's skipped unless the flag is known to take none.
+  const script = w.slice(1).find((a, i) => !a.startsWith("-") && SCRIPT.test(a) && (!w[i].startsWith("-") || i === 0 || NO_VALUE.has(w[i])));
   return [w[0] && safe(w[0]), script && safe(script)].filter(Boolean).join(" ") || "adapter";
 }
 
