@@ -44,6 +44,8 @@ const BUSY = ["sandbox_busy", "control_busy", "cleanup_busy", "db_unavailable"];
 // Waits and tries again when WhiteRoom or the provider asks it to, saying each reason once per practice task.
 // Each practice task runs in its own adapter process, so this is per task.
 const said = new Set();
+// Seconds to wait before trying again: 1 to 60, and 1 when the header is missing or isn't a number.
+const retryAfter = (res) => Math.min(Math.max(Number(res.headers.get("retry-after")) || 1, 1), 60);
 async function model(base_url, headers, body) {
   const url = anthropic ? `${base_url}/v1/messages` : `${base_url}/chat/completions`;
   const auth = { ...KEYS[KEY_VAR](process.env[KEY_VAR] ?? ""), ...(anthropic && { "anthropic-version": "2023-06-01" }) };
@@ -61,8 +63,8 @@ async function model(base_url, headers, body) {
       const at = Number.isFinite(Date.parse(wr.resetAt)) ? new Date(wr.resetAt).toISOString().slice(11, 16) : "00:00";
       throw new Error(words || `Your Sandbox hit today's call limit. It takes calls again at ${at} UTC.`);
     }
-    const wait = res.status === 503 && BUSY.includes(wr?.reason) ? ["WhiteRoom is busy right now. Waiting, then trying again.", Number(res.headers.get("retry-after") || 1)]
-      : res.status === 503 && wr ? ["WhiteRoom is switching servers. Waiting, then trying again.", Number(res.headers.get("retry-after") || 1)]
+    const wait = res.status === 503 && BUSY.includes(wr?.reason) ? ["WhiteRoom is busy right now. Waiting, then trying again.", retryAfter(res)]
+      : res.status === 503 && wr ? ["WhiteRoom is switching servers. Waiting, then trying again.", retryAfter(res)]
       : res.status === 429 && wr ? ["WhiteRoom is saving a summary of your agent's memory. Waiting until it's saved.", 2]
       : res.status === 403 && wr?.retryable ? ["One of your WhiteRoom controls is limiting calls. Waiting, then trying again.", 10]
       : [429, 500, 502, 503, 529].includes(res.status) && !wr && tries < 5 ? ["Your model provider is busy. Waiting, then trying again.", 5 * tries] : null;
@@ -99,7 +101,9 @@ async function runAgent({ task, tools, base_url, headers, model: chosen }) {
       messages.push(m);
       if (!m.tool_calls?.length) return m.content ?? "";
       for (const c of m.tool_calls) {
-        const result = await callTool(c.function.name, JSON.parse(c.function.arguments || "{}"));
+        let input;
+        try { input = JSON.parse(c.function.arguments || "{}"); } catch { /* The model is told below, so it can try again. */ }
+        const result = input === undefined ? { error: "The tool arguments weren't valid JSON." } : await callTool(c.function.name, input);
         messages.push({ role: "tool", tool_call_id: c.id, content: JSON.stringify(result) });
       }
     }

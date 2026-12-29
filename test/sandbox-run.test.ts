@@ -161,6 +161,7 @@ describe("sandbox run", () => {
   it("units: the Sandbox URL is checked, and only whiteroom.tech base URLs count as WhiteRoom", () => {
     assert.deepEqual(sandboxUrlOf(` ${SANDBOX_URL}/ `), { url: SANDBOX_URL });
     assert.deepEqual(sandboxUrlOf(`${SANDBOX_URL}/openai`), { url: SANDBOX_URL });
+    assert.deepEqual(sandboxUrlOf(`${SANDBOX_URL}/openai/v1`), { url: SANDBOX_URL });
     // The Sandbox page's .env line, pasted whole.
     assert.deepEqual(sandboxUrlOf(`ANTHROPIC_BASE_URL=${SANDBOX_URL}`), { url: SANDBOX_URL });
     assert.deepEqual(sandboxUrlOf(`export OPENAI_BASE_URL="${SANDBOX_URL}/v1"`), { url: SANDBOX_URL });

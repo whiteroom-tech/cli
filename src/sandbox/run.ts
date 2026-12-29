@@ -15,7 +15,7 @@ import { say, warn } from "../practice/text.js";
 import { helperEnv } from "./listen.js";
 
 /** A Sandbox URL as the Sandbox page shows it: WhiteRoom's address, then the Sandbox key. */
-const SANDBOX_URL = /^(https?:\/\/[^/\s?#@]+)\/(sk-wr-[0-9a-f]{40})(?:\/v1|\/openai)?\/?$/;
+const SANDBOX_URL = /^(https?:\/\/[^/\s?#@]+)\/(sk-wr-[0-9a-f]{40})(?:\/openai)?(?:\/v1)?\/?$/;
 
 /** The providers a Sandbox connects, as the dashboard names them. */
 export const RUN_PROVIDERS = ["anthropic", "openai", "azure-openai", "foundry", "bedrock-mantle"] as const;

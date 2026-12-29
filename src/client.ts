@@ -1,5 +1,7 @@
 // The fleet commands' requests to WhiteRoom: plain fetch, no dependencies.
 
+import { LOOPBACK } from "./practice/preflight.js";
+
 export interface ErrorBody {
   error?: unknown;
   [field: string]: unknown;
@@ -14,6 +16,15 @@ export class WhiteRoomError extends Error {
 
 const TIMEOUT_MS = 30_000;
 const isObject = (v: unknown): v is ErrorBody => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Why the API key can't be sent to this address, or null: it needs https, except on this computer. */
+export function serverUrlProblem(url: string): string | null {
+  if (!URL.canParse(url)) return "The server URL isn't a valid address. Include https://.";
+  const u = new URL(url);
+  if (u.username || u.password) return "The server URL can't contain a username or password.";
+  if (u.protocol === "https:" || (u.protocol === "http:" && LOOPBACK.has(u.hostname))) return null;
+  return "The server URL must start with https:// (http:// works only on localhost).";
+}
 
 export class Client {
   private readonly baseUrl: string;

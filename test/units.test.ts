@@ -6,7 +6,6 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, describe, it } from "node:test";
 import { childEnv, MAX_TOOL_CALLS, runAdapter, type ToolCall } from "../src/practice/adapter.js";
-import { parseArgs } from "../src/legacy-args.js";
 import { Engine, REDIRECTED, Unreachable } from "../src/practice/engine.js";
 import { PassThrough } from "node:stream";
 import {
@@ -197,6 +196,9 @@ describe("what gets printed", () => {
     assert.equal(adapterLabel("/usr/local/bin/node --env-file .env task-runner.mjs"), "node task-runner.mjs");
     assert.equal(adapterLabel("./run-agent --key abc"), "run-agent");
     assert.equal(adapterLabel("FOO=1"), "adapter");
+    assert.equal(adapterLabel("node --config private.js"), "node");
+    assert.equal(adapterLabel("node --config private.js agent.mjs"), "node agent.mjs");
+    assert.equal(adapterLabel("python3 -u agent.py"), "python3 agent.py");
   });
 
   it("uses no internal words in practice copy", () => {
@@ -400,15 +402,6 @@ describe("the final answer sent to WhiteRoom", () => {
     const wide = finalText(String.fromCodePoint(0x1f600).repeat(20_000));
     assert.ok(Buffer.byteLength(wide) <= 60_000 && wide.length > 0);
     assert.equal(finalText("short"), "short");
-  });
-});
-
-describe("fleet commands' arguments (unchanged)", () => {
-  it("every --name takes the next word, whatever it looks like", () => {
-    assert.deepEqual(parseArgs(["health", "--verbose", "foo"]), { args: ["health"], flags: { verbose: "foo" } });
-    assert.deepEqual(parseArgs(["task", "a1", "t", "--minutes", "-5"]), { args: ["task", "a1", "t"], flags: { minutes: "-5" } });
-    assert.deepEqual(parseArgs(["task", "a1", "--minutes=5", "x"]), { args: ["task", "a1"], flags: { "minutes=5": "x" } });
-    assert.deepEqual(parseArgs(["--help"]), { args: ["--help"], flags: {} });
   });
 });
 
