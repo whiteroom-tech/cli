@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.1.1
+
+- `sandbox run` for Foundry and Bedrock sets the base URL their own SDKs read, so your agent's test calls can't go to production. Before, `ANTHROPIC_FOUNDRY_BASE_URL` or `ANTHROPIC_BEDROCK_MANTLE_BASE_URL` was left as you had it.
+- For `foundry`, your agent doesn't get `ANTHROPIC_FOUNDRY_RESOURCE`, which would send its calls straight to Azure.
+- `sandbox run` also stops when another Foundry, Bedrock or AWS address setting points at WhiteRoom.
+
 ## 3.1.0
 
 - The fleet commands stop on an unknown option, an option without its value, or a `--minutes` or `--tokens` that isn't a number. Before, `report --fleet` with no value reported on the default fleet.

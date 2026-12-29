@@ -60,9 +60,15 @@ describe("sandbox run", () => {
     assert.deepEqual(seenBy(openai.stdout).seen, { OPENAI_BASE_URL: `${SANDBOX_URL}/v1`, OPENAI_API_BASE: `${SANDBOX_URL}/v1` });
     const azure = await cli(["--provider", "azure-openai", "--", process.execPath, AGENT], { WHITEROOM_SANDBOX_URL: SANDBOX_URL });
     assert.deepEqual(seenBy(azure.stdout).seen, { AZURE_OPENAI_ENDPOINT: SANDBOX_URL });
-    for (const provider of ["foundry", "bedrock-mantle"]) {
-      const r = await cli(["--provider", provider, "--", process.execPath, AGENT], { WHITEROOM_SANDBOX_URL: SANDBOX_URL });
-      assert.deepEqual(seenBy(r.stdout).seen, { ANTHROPIC_BASE_URL: SANDBOX_URL });
+    // The provider's own SDK setting too, replacing one that points at production.
+    for (const [provider, own] of [["foundry", "ANTHROPIC_FOUNDRY_BASE_URL"], ["bedrock-mantle", "ANTHROPIC_BEDROCK_MANTLE_BASE_URL"]]) {
+      const r = await cli(["--provider", provider, "--", process.execPath, AGENT], { WHITEROOM_SANDBOX_URL: SANDBOX_URL, [own]: "https://proxy.whiteroom.tech" });
+      assert.deepEqual(seenBy(r.stdout).seen, { ANTHROPIC_BASE_URL: SANDBOX_URL, [own]: SANDBOX_URL });
+    }
+    // A Foundry resource name would send calls straight to Azure: only foundry runs drop it.
+    for (const [provider, kept] of [["foundry", "undefined"], ["anthropic", "my-resource"]]) {
+      const r = await cli(["--provider", provider, "--", process.execPath, "-p", "process.env.ANTHROPIC_FOUNDRY_RESOURCE"], { WHITEROOM_SANDBOX_URL: SANDBOX_URL, ANTHROPIC_FOUNDRY_RESOURCE: "my-resource" });
+      assert.equal(r.stdout.trim().split("\n").pop(), kept);
     }
     // An older OPENAI_API_BASE of the user's own is replaced too, so no SDK bypasses the Sandbox.
     const legacy = await cli(["--provider", "openai", "--", process.execPath, AGENT], { WHITEROOM_SANDBOX_URL: SANDBOX_URL, OPENAI_API_BASE: "https://api.openai.com/v1" });
@@ -77,6 +83,11 @@ describe("sandbox run", () => {
     const old = await cli(["--provider", "anthropic", "--", process.execPath, AGENT], { WHITEROOM_SANDBOX_URL: SANDBOX_URL, OPENAI_API_BASE: "https://proxy.whiteroom.tech/v1", AZURE_OPENAI_ENDPOINT: "https://proxy.whiteroom.tech" });
     assert.equal(old.code, 2);
     assert.match(old.stderr, /OPENAI_API_BASE and AZURE_OPENAI_ENDPOINT already point at WhiteRoom/);
+    // The settings the cloud providers' SDKs read count too, when this run doesn't set them.
+    for (const name of ["ANTHROPIC_FOUNDRY_BASE_URL", "ANTHROPIC_BEDROCK_MANTLE_BASE_URL", "ANTHROPIC_BEDROCK_BASE_URL", "AWS_ENDPOINT_URL_BEDROCK_RUNTIME", "AWS_ENDPOINT_URL"]) {
+      assert.deepEqual(whiteRoomBaseUrls({ [name]: "https://eu.proxy.whiteroom.tech/x" }, ["ANTHROPIC_BASE_URL"]), [name]);
+      assert.deepEqual(whiteRoomBaseUrls({ [name]: "https://bedrock-runtime.us-east-1.amazonaws.com" }, []), []);
+    }
     // The one it sets is replaced, not refused: the agent's old WhiteRoom URL is overridden.
     const same = await cli(["--provider", "anthropic", "--", process.execPath, AGENT], { WHITEROOM_SANDBOX_URL: SANDBOX_URL, ANTHROPIC_BASE_URL: "https://proxy.whiteroom.tech" });
     assert.equal(same.code, 0);
