@@ -10,7 +10,7 @@ import { PKG, testEnv } from "./stub.js";
 type Reply = [status: number, body: unknown, headers?: Record<string, string>];
 
 /** Runs one task with a starter; `answer` is the model's reply to call `n`. */
-async function task(file: string, answer: (n: number) => Reply) {
+async function task(file: string, answer: (n: number) => Reply, o: { env?: string; hangUp?: boolean } = {}) {
   const calls: Array<{ at: number; body: any }> = [];
   const s = createServer((req, res) => {
     let raw = "";
@@ -21,13 +21,16 @@ async function task(file: string, answer: (n: number) => Reply) {
     });
   });
   await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
-  const child = spawn(file.endsWith(".py") ? "python3" : process.execPath, [`starters/${file}`], { cwd: PKG, env: testEnv({ OPENAI_API_KEY: "placeholder-key" }) });
+  const child = spawn(file.endsWith(".py") ? "python3" : process.execPath, [`starters/${file}`], { cwd: PKG, env: testEnv({ [o.env ?? "OPENAI_API_KEY"]: "placeholder-key" }) });
   let out = "";
+  let err = "";
+  child.stderr.on("data", (c) => (err += c));
   child.stdout.on("data", (c) => (out += c));
   child.stdin.write(JSON.stringify({ type: "task", task: "x", tools: [], headers: {}, model: "m", base_url: `http://127.0.0.1:${(s.address() as AddressInfo).port}` }) + "\n");
+  if (o.hangUp) child.stdin.end();
   const code = await new Promise((r) => child.on("close", r));
   s.close();
-  return { code, calls, lines: out.trim().split("\n").map((l) => JSON.parse(l)) };
+  return { code, calls, err, lines: out.trim().split("\n").map((l) => JSON.parse(l)) };
 }
 
 const FINAL: Reply = [200, { choices: [{ message: { role: "assistant", content: "Done." } }] }];
@@ -51,6 +54,23 @@ describe("starter adapters", { concurrency: true }, () => {
       const told = r.calls[1].body.messages.at(-1);
       assert.equal(told.tool_call_id, "c1");
       assert.match(told.content, /weren't valid JSON/);
+    });
+
+    for (const [env, bodies] of [["OPENAI_API_KEY", [{ choices: [] }, {}]], ["ANTHROPIC_API_KEY", [{ content: [] }, {}]]] as const) {
+      for (const body of bodies) {
+        it(`${file}: an empty reply (${env}, ${JSON.stringify(body)}) ends the task with an answer`, async () => {
+          const r = await task(file, () => [200, body], { env });
+          assert.equal(r.code, 0);
+          assert.deepEqual(r.lines, [{ type: "final", output: "Stopped: the model sent an empty reply." }]);
+        });
+      }
+    }
+
+    it(`${file}: the CLI closing during a tool call is said plainly`, async () => {
+      const call = { role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "t", arguments: "{}" } }] };
+      const r = await task(file, () => [200, { choices: [{ message: call }] }], { hangUp: true });
+      assert.equal(r.code, 1);
+      assert.equal(r.err.trim(), "The WhiteRoom CLI closed before the practice task finished.");
     });
   }
 });

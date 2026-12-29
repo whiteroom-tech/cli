@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.1.2
+
+- `practice run` says what to do when a run code doesn't fit the command: add `--adapter`, leave it out, or get a new run code because your Sandbox key changed. Before, it told you to update the CLI.
+- Ending a practice test with Ctrl+C no longer waits up to a minute.
+- Ctrl+D, or a terminal that closes, ends a hidden prompt instead of leaving it waiting.
+- `sandbox listen` prefers your agent's own Sandbox URL over `WHITEROOM_SANDBOX_URL`, and skips an address with an invalid port instead of crashing.
+- An adapter log line over 1 MiB is left out, and the lines after it still show.
+- The adapter never gets a header from WhiteRoom that a provider key goes in.
+- The starter adapters end the task with an answer when the model's reply is empty, and say so plainly when the CLI closes during a tool call.
+
 ## 3.1.1
 
 - `sandbox run` for Foundry and Bedrock sets the base URL their own SDKs read, so your agent's test calls can't go to production. Before, `ANTHROPIC_FOUNDRY_BASE_URL` or `ANTHROPIC_BEDROCK_MANTLE_BASE_URL` was left as you had it.

@@ -104,6 +104,11 @@ const print = (e: Ending, out = say) => {
   for (const l of e.lines) out(l);
   return e.code;
 };
+
+/** WhiteRoom's headers for a model call, never one a provider key goes in. */
+const withoutKeyHeaders = (headers: Record<string, unknown> | null | undefined): Record<string, string> =>
+  Object.fromEntries(Object.entries(headers ?? {}).filter(([h]) => !/^(authorization|x-api-key|api-key)$/i.test(h)).map(([h, v]) => [h, String(v)]));
+
 /** A refusal on stderr; a result (the run had already finished) on stdout. */
 const fail = (e: Ending) => print(e, e.result ? say : warn);
 
@@ -190,6 +195,11 @@ export async function practiceRun(a: RunArgs): Promise<number> {
   // An industry test, or a rerun of rules this CLI can't show, refused before the code is used (no try spent).
   const claimRefusal = claim.status === 400 && typeof claim.body?.reason === "string" && Object.hasOwn(copy.claimRefusals, claim.body.reason) ? copy.claimRefusals[claim.body.reason] : null;
   if (claimRefusal) return fail(ending(2, claimRefusal, copy.codeStillWorks));
+  // A code for the sample agent run with --adapter, or the other way round: refused before the code is used too.
+  if (claim.status === 400 && claim.body?.reason === "adapter_mismatch") {
+    return fail(ending(2, a.adapter === undefined ? copy.needsAdapter : copy.sampleOnly, copy.codeStillWorks));
+  }
+  if (claim.status === 409 && claim.body?.reason === "sandbox_changed") return fail(ending(2, copy.sandboxChanged));
   if (claim.status === REDIRECTED) return fail(ending(2, copy.redirected));
   const refused = freeTierMessage(claim, origin);
   if (refused) return fail(ending(rerunWontFix(claim.status, claim.body) ? 2 : 3, claim.status === 503 ? `${refused} ${copy.codeStillWorks}` : refused));
@@ -260,7 +270,7 @@ export async function practiceRun(a: RunArgs): Promise<number> {
     const out = await runAdapter({
       launch, env: childEnv(process.env, keyVarOf(provider), key), deadline, signal: stop.signal,
       message: {
-        type: "task", task: t.prompt, tools: t.tools, headers: t.headers,
+        type: "task", task: t.prompt, tools: t.tools, headers: withoutKeyHeaders(t.headers),
         model: typeof t.model === "string" && t.model ? t.model : null,
         // OpenAI SDKs (Azure OpenAI's too) take a base URL that ends in /v1.
         base_url: chatCompletions(provider) ? `${t.baseUrl}/v1` : t.baseUrl,
@@ -318,12 +328,15 @@ export async function practiceRun(a: RunArgs): Promise<number> {
       if (!ourHost(q.url)) return ending(3, copy.otherHost);
       await sleep(Math.min(Math.max(Number(q.delayMs) || 0, 0), 120_000), stop.signal);
       if (stop.signal.aborted) return null;
-      const headers: Record<string, string> = {};
-      for (const [h, v] of Object.entries(q.headers ?? {})) if (!/^(authorization|x-api-key|api-key)$/i.test(h)) headers[h] = String(v);
-      Object.assign(headers, keyHeader(provider, key));
-      await pace();
+      const headers = { ...withoutKeyHeaders(q.headers), ...keyHeader(provider, key) };
+      await pace(stop.signal);
+      if (stop.signal.aborted) return null;
+      const call = new AbortController();
+      const abort = () => call.abort();
+      const timer = setTimeout(abort, 60_000);
+      stop.signal.addEventListener("abort", abort, { once: true });
       try {
-        const res = await fetch(q.url, { method: "POST", headers, body: JSON.stringify(q.body), redirect: "error", signal: AbortSignal.timeout(60_000) });
+        const res = await fetch(q.url, { method: "POST", headers, body: JSON.stringify(q.body), redirect: "error", signal: call.signal });
         const wr = (await res.json().catch(() => null))?.whiteroom;
         const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : null);
         result = { status: res.status, reason: str(wr?.reason, 64), ruleId: str(wr?.ruleId, 128) };
@@ -331,6 +344,9 @@ export async function practiceRun(a: RunArgs): Promise<number> {
         // A network error or a redirect (never followed, so the key stays on this host):
         // not a result, so WhiteRoom calls the check a test problem.
         result = { status: 0, reason: null, ruleId: null };
+      } finally {
+        clearTimeout(timer);
+        stop.signal.removeEventListener("abort", abort);
       }
     }
   };

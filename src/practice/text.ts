@@ -105,6 +105,9 @@ export const copy = {
     return `The practice test finished${label}. See the results in the dashboard (${sandboxPage()}), under Past tests.`;
   },
   codeStillWorks: "Your run code still works.",
+  sampleOnly: "This run code is for WhiteRoom's sample agent. Run the command again without --adapter.",
+  needsAdapter: "This run code is for your own agent. Add --adapter with the command that runs it, then run the command again.",
+  get sandboxChanged() { return `Your Sandbox key changed since this run code was made. ${button("Get a new run code")}, then run the command again.`; },
   notProven: "Not proven: some results couldn't be saved. Run it again.",
   get sessionGone() { return `WhiteRoom no longer knows this practice test. ${button("Start test")} to run it again.`; },
   get cancelled() { return `Practice test ended. Finished practice tasks were kept. ${button("Start test")} to run it again.`; },

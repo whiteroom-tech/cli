@@ -83,26 +83,30 @@ process.on("exit", () => {
   for (const c of live) if (c.pid) signalGroup(c.pid, "SIGKILL");
 });
 
-/** Calls `onLine` per line; a line over MAX_LINE_BYTES calls `onTooLong` instead and drops the rest of the stream. */
+/** Calls `onLine` per line; a line over MAX_LINE_BYTES calls `onTooLong` instead and is dropped, up to its end. */
 function readLines(stream: Readable, onLine: (l: string) => void, onTooLong: () => void): void {
   let buf = "";
   let over = false;
   stream.setEncoding("utf8");
   stream.on("data", (chunk: string) => {
-    if (over) return;
     buf += chunk;
-    const tooLong = () => {
-      over = true;
-      buf = "";
-      onTooLong();
-    };
+    if (over) {
+      const end = buf.indexOf("\n");
+      buf = end < 0 ? "" : buf.slice(end + 1);
+      if (end < 0) return;
+      over = false;
+    }
     for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) {
       const line = buf.slice(0, i).replace(/\r$/, "");
       buf = buf.slice(i + 1);
-      if (Buffer.byteLength(line) > MAX_LINE_BYTES) return tooLong();
-      onLine(line);
+      if (Buffer.byteLength(line) > MAX_LINE_BYTES) onTooLong();
+      else onLine(line);
     }
-    if (Buffer.byteLength(buf) > MAX_LINE_BYTES) tooLong();
+    if (Buffer.byteLength(buf) > MAX_LINE_BYTES) {
+      over = true;
+      buf = "";
+      onTooLong();
+    }
   });
   stream.on("end", () => {
     if (buf && !over) onLine(buf);
@@ -176,12 +180,13 @@ export function runAdapter(o: RunOptions): Promise<Outcome> {
       if ("end" in answer) return finish({ kind: "ended", by: answer.end });
       write({ type: "tool_result", id, result: answer.result });
     };
-    readLines(child.stdout!, (l) => { chain = chain.then(() => handle(l)).then(() => {}); }, () => finish({ kind: "broke", why: "sent a line longer than 1 MiB" }));
-    readLines(child.stderr!, (l) => {
+    readLines(child.stdout!, (l) => { chain = chain.then(() => handle(l)).then(() => {}, () => finish({ kind: "broke", why: "sent a message the CLI couldn't handle" })); }, () => finish({ kind: "broke", why: "sent a line longer than 1 MiB" }));
+    const log = (l: string) => {
       process.stderr.write(clean(l) + "\n");
       tail.push(clean(l).slice(0, 500));
       if (tail.length > 5) tail.shift();
-    }, () => {});
+    };
+    readLines(child.stderr!, log, () => log("(a line longer than 1 MiB was left out)"));
     child.on("close", (code, sig) => {
       chain = chain.then(() => finish({ kind: "exited", how: sig ? `stopped by ${sig}` : `exit code ${code}`, tail }));
     });

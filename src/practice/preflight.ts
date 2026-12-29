@@ -173,7 +173,7 @@ const KEY_SEQUENCE = /\x1b\[[0-9;?]*[@-~]|\x1bO[@-~]/g;
 /** Shown once something has been typed or pasted at a hidden prompt: nothing else on screen says it arrived. */
 export const HIDDEN_RECEIVED = "(received, press Enter)";
 
-/** Reads a line from the terminal without echoing it. Ctrl+C rejects with Interrupted. */
+/** Reads a line from the terminal without echoing it. Ctrl+C, Ctrl+D or a closed terminal rejects with Interrupted. */
 export function hiddenPrompt(question: string, stdin: Terminal = process.stdin, stderr: Pick<NodeJS.WriteStream, "write"> = process.stderr): Promise<string> {
   stderr.write(question);
   stdin.setRawMode(true);
@@ -184,13 +184,18 @@ export function hiddenPrompt(question: string, stdin: Terminal = process.stdin, 
     let noted = false;
     const done = () => {
       stdin.off("data", onData);
+      stdin.off("end", onEnd);
       stdin.setRawMode(false);
       stdin.pause();
       stderr.write("\n");
     };
+    const onEnd = () => {
+      done();
+      reject(new Interrupted());
+    };
     const onData = (chunk: string) => {
       raw += chunk;
-      const end = raw.search(/[\r\n\u0003]/);
+      const end = raw.search(/[\r\n\u0003\u0004]/);
       if (end < 0) {
         // Something visible arrived (paste markers aside): say so, once, without showing it.
         // Terminal key sequences aren't typed text: whole ones anywhere (paste markers, arrows, Home/End,
@@ -202,7 +207,7 @@ export function hiddenPrompt(question: string, stdin: Terminal = process.stdin, 
         }
         return;
       }
-      if (raw[end] === "\u0003") return done(), reject(new Interrupted());
+      if (raw[end] === "\u0003" || raw[end] === "\u0004") return done(), reject(new Interrupted());
       // A terminal with bracketed paste wraps a paste in ESC[200~ … ESC[201~, and a
       // marker can arrive split across chunks, so it's removed from the whole line,
       // with any other key sequence (an arrow, Home, a function key): none is typed text.
@@ -215,6 +220,7 @@ export function hiddenPrompt(question: string, stdin: Terminal = process.stdin, 
       resolvePrompt(s.trim());
     };
     stdin.on("data", onData);
+    stdin.on("end", onEnd);
   });
 }
 

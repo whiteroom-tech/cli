@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, describe, it } from "node:test";
 import { childEnv, MAX_TOOL_CALLS, runAdapter, type ToolCall } from "../src/practice/adapter.js";
-import { Engine, REDIRECTED, Unreachable } from "../src/practice/engine.js";
+import { Engine, pace, REDIRECTED, sleep, Unreachable } from "../src/practice/engine.js";
 import { PassThrough } from "node:stream";
 import {
   adapterLabel, adapterProblem, chatCompletions, HIDDEN_RECEIVED, hiddenPrompt, Interrupted, keyFromEnv, keyHeader, keyShapeProblem, keyVarOf, nodeTooOld, providerByShape, targetOrigin, words,
@@ -132,11 +132,27 @@ describe("preflight", () => {
     t.write("\r");
     assert.equal(await p, "wrrt_secretmore");
     assert.ok(!said.includes("secret"));
-    t = term();
-    p = hiddenPrompt("", t);
-    t.write(String.fromCharCode(3));
-    await assert.rejects(p, Interrupted);
-    assert.deepEqual(t.raw, [true, false]);
+    // Ctrl+C, Ctrl+D (with or without something typed) and a terminal that closes.
+    for (const stop of [(x: PassThrough) => x.write("\u0003"), (x: PassThrough) => x.write("\u0004"), (x: PassThrough) => x.write("abc\u0004"), (x: PassThrough) => x.end()]) {
+      t = term();
+      p = hiddenPrompt("", t);
+      stop(t as unknown as PassThrough);
+      await assert.rejects(p, Interrupted);
+      assert.deepEqual(t.raw, [true, false]);
+    }
+  });
+
+  it("a wait ends at once when the test is stopped, also when it was stopped before", async () => {
+    for (const early of [true, false]) {
+      const ac = new AbortController();
+      if (early) ac.abort();
+      else setTimeout(() => ac.abort(), 50);
+      const at = Date.now();
+      await sleep(30_000, ac.signal);
+      assert.ok(Date.now() - at < 5_000);
+    }
+    const stopped = AbortSignal.abort();
+    for (let i = 0; i < 200; i++) await pace(stopped);
   });
 
   it("catches a key pasted twice or broken by spaces, before anything is sent", () => {

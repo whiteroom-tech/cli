@@ -77,7 +77,7 @@ export function findSandboxUrl(env: NodeJS.ProcessEnv): Array<{ variable: string
   const found = new Map<string, { variable: string; origin: string; key: string }>();
   for (const [variable, value] of Object.entries(env)) {
     const m = value?.trim().match(SANDBOX_URL);
-    if (m && !found.has(m[2])) found.set(m[2], { variable, origin: new URL(m[1]).origin, key: m[2] });
+    if (m && URL.canParse(m[1]) && !found.has(m[2])) found.set(m[2], { variable, origin: new URL(m[1]).origin, key: m[2] });
   }
   return [...found.values()];
 }
@@ -142,7 +142,9 @@ export async function listen(a: ListenArgs): Promise<number> {
     const v = process.env[p.keyVar];
     if (v) hideSecret(v.trim());
   }
-  const urls = findSandboxUrl(process.env);
+  // What the agent will read comes first: WHITEROOM_SANDBOX_URL is `sandbox run`'s, and the agent never gets it.
+  const agentUrls = findSandboxUrl(helperEnv(process.env));
+  const urls = agentUrls.length ? agentUrls : findSandboxUrl(process.env);
   if (!urls.length) return fail(2, sandboxCopy.noSandboxUrl);
   if (urls.length > 1) return fail(2, sandboxCopy.severalSandboxUrls(urls.map((u) => u.variable)));
   const sandbox = urls[0];

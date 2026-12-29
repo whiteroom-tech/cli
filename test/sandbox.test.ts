@@ -456,6 +456,7 @@ describe("sandbox listen units", () => {
     const env = { A_BASE_URL: `https://proxy.whiteroom.tech/${SANDBOX_KEY}`, B: `https://proxy.whiteroom.tech/${SANDBOX_KEY}/v1`, C: "https://api.anthropic.com", D: `https://proxy.whiteroom.tech/sk-wr-short` };
     assert.deepEqual(findSandboxUrl(env), [{ variable: "A_BASE_URL", origin: "https://proxy.whiteroom.tech", key: SANDBOX_KEY }]);
     assert.deepEqual(findSandboxUrl({ X: `https://user:pw@proxy.whiteroom.tech/${SANDBOX_KEY}` }), []);
+    assert.deepEqual(findSandboxUrl({ X: `https://proxy.whiteroom.tech:99999/${SANDBOX_KEY}` }), []);
   });
 
   it("helperEnv drops WhiteRoom's settings and keeps the agent's", () => {

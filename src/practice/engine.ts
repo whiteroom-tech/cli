@@ -20,16 +20,17 @@ export const sleep = (ms: number, signal?: AbortSignal) =>
       resolve();
     };
     const t = setTimeout(done, ms);
+    if (signal?.aborted) return done();
     signal?.addEventListener("abort", done, { once: true });
   });
 
-/** Waits until one more request keeps the last minute at or under PER_MINUTE. */
-export async function pace(): Promise<void> {
-  for (;;) {
+/** Waits until one more request keeps the last minute at or under PER_MINUTE; returns early when `signal` fires, for the caller to check. */
+export async function pace(signal?: AbortSignal): Promise<void> {
+  while (!signal?.aborted) {
     const now = Date.now();
     while (sent.length && sent[0] <= now - 60_000) sent.shift();
     if (sent.length < PER_MINUTE) { sent.push(now); return; }
-    await sleep(sent[0] + 60_000 - now);
+    await sleep(sent[0] + 60_000 - now, signal);
   }
 }
 
@@ -122,7 +123,7 @@ export class Engine {
     let warned = false;
     let busyWarned = false;
     for (;;) {
-      await pace();
+      await pace(this.signal ?? undefined);
       if (this.signal?.aborted) throw new Stopped();
       let res: Awaited<ReturnType<Engine["send"]>>;
       try {

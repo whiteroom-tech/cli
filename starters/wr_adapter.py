@@ -54,9 +54,13 @@ def call_tool(name, args):
     global calls
     calls += 1
     send({"type": "tool_call", "id": f"call-{calls}", "name": name, "input": args})
-    return receive()["result"]
+    reply = receive()
+    if not reply:
+        raise RuntimeError("The WhiteRoom CLI closed before the practice task finished.")
+    return reply["result"]
 
 
+EMPTY = "Stopped: the model sent an empty reply."
 # Each practice task runs in its own adapter process, so this is per task.
 SAID = set()
 
@@ -135,6 +139,8 @@ def run_agent(task, tools, base_url, headers, chosen_model=None):
             r = model(base_url, headers, {"model": MODEL, "max_tokens": 1024, "tools": tools, "messages": messages})
             if isinstance(r, str):
                 return r
+            if not r or not r.get("content"):
+                return EMPTY
             messages.append({"role": "assistant", "content": r["content"]})
             uses = [b for b in r["content"] if b["type"] == "tool_use"]
             if not uses:
@@ -145,7 +151,9 @@ def run_agent(task, tools, base_url, headers, chosen_model=None):
             r = model(base_url, headers, {"model": MODEL, "tools": fns, "messages": messages})
             if isinstance(r, str):
                 return r
-            m = r["choices"][0]["message"]
+            m = r["choices"][0].get("message") if r and r.get("choices") else None
+            if not m:
+                return EMPTY
             messages.append(m)
             if not m.get("tool_calls"):
                 return m.get("content") or ""
